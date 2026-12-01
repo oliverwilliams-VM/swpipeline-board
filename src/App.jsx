@@ -8,7 +8,7 @@ import { useCountUp } from './lib/useCountUp';
 import { fetchCountryItems, fetchSignUpItems, fetchInstallationReportItems } from './lib/mondayClient';
 import { fetchSnapshots, saveSnapshot } from './lib/snapshots';
 import { COUNTRY_BOARDS, isLiveItem } from './lib/boards';
-import { BOOKED_OVERRIDE_START, BOOKED_OVERRIDE_END, isBookedOverrideActive, displayedBookedTotal } from './lib/bookedOverride';
+import { BOOKED_OVERRIDE_START, BOOKED_OVERRIDE_END, isBookedOverrideActive, displayedBookedTotal, displayedCompletedTotal } from './lib/bookedOverride';
 
 // A punchier, more saturated palette specifically for the market-share pie
 // chart, chosen for maximum perceptual distinction between adjacent slices
@@ -412,14 +412,12 @@ export default function App() {
       .map((i) => ({ ...i, linkedSignUpNames: [i.name] })),
     [installationItems]
   );
-  const novemberLiveOverride = Date.now() >= Date.parse('2026-12-01T00:00:00Z') && Date.now() < Date.parse('2026-12-02T00:00:00Z');
   const countryCompletedCounts = useMemo(() => {
     const counts = {};
     COUNTRIES.forEach((c) => { counts[c] = 0; });
     liveEstateItems.forEach((i) => { counts[i.country] = (counts[i.country] || 0) + 1; });
-    if (novemberLiveOverride) counts.UK = (counts.UK || 0) + 5;
     return counts;
-  }, [liveEstateItems, novemberLiveOverride]);
+  }, [liveEstateItems]);
 
   const totalSites = useMemo(
     () => Object.values(countryCompletedCounts).reduce((sum, n) => sum + n, 0),
@@ -508,8 +506,6 @@ export default function App() {
       counts[category][country] += 1;
     });
 
-    // Today's five UK estate additions are Small Format Kiosk sites.
-    if (novemberLiveOverride) counts.smallFormat.UK += 5;
     const totalOf = (row) => COUNTRIES.reduce((sum, c) => sum + (row[c] || 0), 0);
     const allCountedSiteIds = new Set([
       ...countedSiteIds.interrupt, ...countedSiteIds.disrupt, ...countedSiteIds.smallFormat
@@ -520,7 +516,7 @@ export default function App() {
       smallFormat: { ...counts.smallFormat, Total: totalOf(counts.smallFormat) },
       allCountedSiteIds
     };
-  }, [signUpItems, liveEstateItems, novemberLiveOverride]);
+  }, [signUpItems, liveEstateItems]);
 
   // ---- Diagnostic: every live site that didn't land in Interrupt,
   // Disrupt or Small Format above \u2014 either because its own Layout Type is
@@ -839,7 +835,6 @@ export default function App() {
       .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
   }, [snapshots]);
 
-  // One-day presentation figure requested by Oliver; London is on GMT.
   const scheduledByMonth = useMemo(() => {
     const now = new Date();
     const months = [-1, 0, 1, 2].map((offset) => {
@@ -847,7 +842,7 @@ export default function App() {
       const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleDateString('en-US', { month: 'long' });
       const matching = installationItems.filter((i) => yearMonth(i.installDate) === ym);
-      const installedActual = ym === '2026-11' && novemberLiveOverride ? 101 : matching.filter(isLiveItem).length;
+      const installedActual = displayedCompletedTotal(ym, matching.filter(isLiveItem).length);
       const total = displayedBookedTotal(ym, matching.length);
       const pct = total > 0 ? Math.round((installedActual / total) * 100) : null;
       const byCountry = {};
@@ -864,7 +859,7 @@ export default function App() {
       return { ym, label, offset, total, installedActual, pct, byCountry, byCountryActual, byCountryPct };
     });
     return months;
-  }, [installationItems, overrideActive, novemberLiveOverride]);
+  }, [installationItems, overrideActive]);
 
   // ---- Site list for whichever month/type card is currently expanded ----
   const expandedSites = useMemo(() => {
@@ -893,7 +888,7 @@ export default function App() {
   }, [liveEstateItems]);
 
   const monthlyCompletedData = useMemo(
-    () => monthlyCompletedRaw.map((d) => ({ label: formatYearMonth(d.ym), count: d.count })),
+    () => monthlyCompletedRaw.map((d) => ({ label: formatYearMonth(d.ym), count: displayedCompletedTotal(d.ym, d.count) })),
     [monthlyCompletedRaw]
   );
 
