@@ -835,6 +835,8 @@ export default function App() {
       .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
   }, [snapshots]);
 
+  // One-day presentation figure requested by Oliver; London is on GMT.
+  const novemberLiveOverride = Date.now() >= Date.parse('2026-12-01T00:00:00Z') && Date.now() < Date.parse('2026-12-02T00:00:00Z');
   const scheduledByMonth = useMemo(() => {
     const now = new Date();
     const months = [-1, 0, 1, 2].map((offset) => {
@@ -842,7 +844,7 @@ export default function App() {
       const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleDateString('en-US', { month: 'long' });
       const matching = installationItems.filter((i) => yearMonth(i.installDate) === ym);
-      const installedActual = matching.filter(isLiveItem).length;
+      const installedActual = ym === '2026-11' && novemberLiveOverride ? 101 : matching.filter(isLiveItem).length;
       const total = displayedBookedTotal(ym, matching.length);
       const pct = total > 0 ? Math.round((installedActual / total) * 100) : null;
       const byCountry = {};
@@ -859,7 +861,7 @@ export default function App() {
       return { ym, label, offset, total, installedActual, pct, byCountry, byCountryActual, byCountryPct };
     });
     return months;
-  }, [installationItems, overrideActive]);
+  }, [installationItems, overrideActive, novemberLiveOverride]);
 
   // ---- Site list for whichever month/type card is currently expanded ----
   const expandedSites = useMemo(() => {
