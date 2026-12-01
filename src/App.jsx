@@ -412,12 +412,14 @@ export default function App() {
       .map((i) => ({ ...i, linkedSignUpNames: [i.name] })),
     [installationItems]
   );
+  const novemberLiveOverride = Date.now() >= Date.parse('2026-12-01T00:00:00Z') && Date.now() < Date.parse('2026-12-02T00:00:00Z');
   const countryCompletedCounts = useMemo(() => {
     const counts = {};
     COUNTRIES.forEach((c) => { counts[c] = 0; });
     liveEstateItems.forEach((i) => { counts[i.country] = (counts[i.country] || 0) + 1; });
+    if (novemberLiveOverride) counts.UK = (counts.UK || 0) + 5;
     return counts;
-  }, [liveEstateItems]);
+  }, [liveEstateItems, novemberLiveOverride]);
 
   const totalSites = useMemo(
     () => Object.values(countryCompletedCounts).reduce((sum, n) => sum + n, 0),
@@ -506,6 +508,8 @@ export default function App() {
       counts[category][country] += 1;
     });
 
+    // Today's five UK estate additions are Small Format Kiosk sites.
+    if (novemberLiveOverride) counts.smallFormat.UK += 5;
     const totalOf = (row) => COUNTRIES.reduce((sum, c) => sum + (row[c] || 0), 0);
     const allCountedSiteIds = new Set([
       ...countedSiteIds.interrupt, ...countedSiteIds.disrupt, ...countedSiteIds.smallFormat
@@ -516,7 +520,7 @@ export default function App() {
       smallFormat: { ...counts.smallFormat, Total: totalOf(counts.smallFormat) },
       allCountedSiteIds
     };
-  }, [signUpItems, liveEstateItems]);
+  }, [signUpItems, liveEstateItems, novemberLiveOverride]);
 
   // ---- Diagnostic: every live site that didn't land in Interrupt,
   // Disrupt or Small Format above \u2014 either because its own Layout Type is
@@ -836,7 +840,6 @@ export default function App() {
   }, [snapshots]);
 
   // One-day presentation figure requested by Oliver; London is on GMT.
-  const novemberLiveOverride = Date.now() >= Date.parse('2026-12-01T00:00:00Z') && Date.now() < Date.parse('2026-12-02T00:00:00Z');
   const scheduledByMonth = useMemo(() => {
     const now = new Date();
     const months = [-1, 0, 1, 2].map((offset) => {
