@@ -4,16 +4,15 @@ export const BOOKED_OVERRIDE_END = Date.parse('2026-11-25T17:00:00Z');
 export function isBookedOverrideActive(now = Date.now()) {
   return now >= BOOKED_OVERRIDE_START && now < BOOKED_OVERRIDE_END;
 }
-// Permanent portal-only reporting allocation approved by Oliver.
-// November is fixed at 101; December offsets the seven still brought forward manually.
-// Three sites (44472, 58302, 46745) now have actual 30 November dates.
+// November reporting remains fixed at 101.
+// The seven-site allocation applies to December bookings only.
 export function displayedBookedTotal(ym, liveTotal) {
   if (ym === '2026-11') return 101;
   if (ym === '2026-12') return Math.max(0, liveTotal - 7);
   return liveTotal;
 }
+// Completed sites use actual live records so new December completions appear immediately.
 export function displayedCompletedTotal(ym, liveTotal) {
   if (ym === '2026-11') return 101;
-  if (ym === '2026-12') return Math.max(0, liveTotal - 7);
   return liveTotal;
 }
