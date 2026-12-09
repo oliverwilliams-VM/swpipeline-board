@@ -680,12 +680,11 @@ export default function App() {
   // marked Live, both correctly linked to the same real site), which is
   // exactly why this doesn't show up as a Reconciliation mismatch \u2014 yet it
   // still inflates Sign Up's own raw count by one extra per duplicate. ----
-  const duplicateSignUpRecords = useMemo(() => {
+  const repeatedSignUpNames = useMemo(() => {
     if (!signUpItems) return [];
-    const normalize = (n) => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const groups = new Map();
     signUpItems.forEach((item) => {
-      const key = normalize(item.name);
+      const key = item.name?.trim().toLowerCase();
       if (!key) return;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
@@ -694,6 +693,10 @@ export default function App() {
       .filter((group) => group.length > 1)
       .sort((a, b) => a[0].name.localeCompare(b[0].name));
   }, [signUpItems]);
+
+  const hasStoreReference = (group) => /^\d{5}(?:-\d+)?$/.test(group[0].name.trim());
+  const duplicateSignUpRecords = repeatedSignUpNames.filter(hasStoreReference);
+  const repeatedPlaceholderNames = repeatedSignUpNames.filter((group) => !hasStoreReference(group));
 
   // ---- Weekly snapshot: saves today's key numbers to a dedicated Monday
   // board, so the dashboard can show "vs last snapshot" deltas rather
@@ -1473,14 +1476,14 @@ export default function App() {
 
                   <div className="border border-border rounded-md overflow-hidden">
                     <div className="px-4 py-2.5 bg-[hsl(var(--surface-2))] border-b border-border">
-                      <h4 className="text-sm font-semibold">Duplicate Sign Up records ({duplicateSignUpRecords.length})</h4>
+                      <h4 className="text-sm font-semibold">Repeated Sign Up store references ({duplicateSignUpRecords.length})</h4>
                     </div>
                     <table className="w-full">
                       <thead className="bg-[hsl(var(--surface-2))] border-b border-border">
                         <tr>
                           <th className="px-4 py-2 text-left text-xs font-medium text-muted-foreground">Site</th>
                           <th className="px-4 py-2 text-left text-xs font-medium text-muted-foreground">Country</th>
-                          <th className="px-4 py-2 text-left text-xs font-medium text-muted-foreground">Duplicate Records</th>
+                          <th className="px-4 py-2 text-left text-xs font-medium text-muted-foreground">Monday records</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
@@ -1491,12 +1494,25 @@ export default function App() {
                             <td className="px-4 py-2.5 text-xs font-medium">{group[0].name}</td>
                             <td className="px-4 py-2.5 text-xs text-muted-foreground">{group[0].country || '\u2014'}</td>
                             <td className="px-4 py-2.5 text-xs text-muted-foreground">
-                              {group.map((item) => `${item.name} (${item.installPhase || 'unknown'})`).join(', ')}
+                              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                                {group.map((item) => (
+                                  <a key={item.id} href={`https://vita-mojo-team.monday.com/boards/5678025992/pulses/${item.id}`}
+                                    target="_blank" rel="noreferrer" className="underline">
+                                    {item.name} ({item.installPhase || 'unknown'}) · {item.id}
+                                  </a>
+                                ))}
+                              </div>
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
+                    {repeatedPlaceholderNames.length > 0 && (
+                      <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
+                        Repeated placeholder names: {repeatedPlaceholderNames
+                          .map((group) => `${group[0].name} (${group.length} records)`).join(', ')}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
