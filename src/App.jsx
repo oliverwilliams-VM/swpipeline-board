@@ -5,6 +5,7 @@ import { Bar, BarChart, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Cell }
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from './components/ui/chart';
 import { Sparkline } from './components/ui/sparkline';
 import { useCountUp } from './lib/useCountUp';
+import { summarizeEstateKiosks } from './lib/installationReporting';
 import { fetchCountryItems, fetchSignUpItems, fetchInstallationReportItems } from './lib/mondayClient';
 import { fetchSnapshots, saveSnapshot } from './lib/snapshots';
 import { COUNTRY_BOARDS, isLiveItem } from './lib/boards';
@@ -429,115 +430,11 @@ export default function App() {
     [countryCompletedCounts]
   );
 
-  // ---- Subway Pipeline Forecast: Interrupt / Disrupt / Small Format
-  // kiosk counts by country, sourced entirely from the Sign Up \u2192 Ready to
-  // Go board's own "Layout Type" column and its own "Country" field \u2014
-  // deliberately independent of the 5 country boards used everywhere else
-  // on this dashboard, per how this particular breakdown is tracked. ----
-  const pipelineForecast = useMemo(() => {
-    const normalizeCountry = (text) => {
-      const t = (text || '').trim().toLowerCase();
-      if (!t) return null;
-      if (t.includes('united kingdom') || t === 'uk' || t === 'gb') return 'UK';
-      if (t.includes('ireland')) return 'IE';
-      if (t.includes('netherlands') || t === 'nl') return 'NL';
-      if (t.includes('germany') || t === 'de') return 'DE';
-      if (t.includes('finland') || t === 'fi') return 'FI';
-      return null;
-    };
-    const classifyLayout = (text) => {
-      const t = (text || '').trim().toLowerCase();
-      // Layout Type on the board has been simplified down to exactly
-      // these 3 options, so exact matching is enough now \u2014 no more
-      // "Subway Disrupt 2.0" / "D2.0 BAU" / "Flyte 22\" Kiosks" variants
-      // to account for separately.
-      if (t === 'interrupt') return 'interrupt';
-      if (t === 'disrupt') return 'disrupt';
-      if (t === 'small form factor') return 'smallFormat';
-      return null;
-    };
-
-    // Layout Type lives on the Sign Up board and covers every record ever
-    // created there, regardless of whether that site has actually gone
-    // live yet \u2014 so this needs to be cross-checked against the linked
-    // country-board item's real live status, the same way reconciliation
-    // does it, or the totals wildly overcount vs "Total Sites Live".
-    const normalizeName = (n) => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const liveItemsByNormName = new Map(
-      liveEstateItems.map((i) => [normalizeName(i.name), i])
-    );
-    // Reverse lookup: index live country items by whatever Sign Up names
-    // THEY link back to. Monday's link columns are sometimes only
-    // reliably populated on one side of a relationship \u2014 a Sign Up
-    // record's own link field can be empty even though the country
-    // board's own link back to it works fine. Checking both directions
-    // catches sites that the forward-only check alone would miss.
-    const liveItemByOwnSignUpLinkName = new Map();
-    liveEstateItems.forEach((i) => {
-      i.linkedSignUpNames.forEach((n) => {
-        liveItemByOwnSignUpLinkName.set(normalizeName(n), i);
-      });
-    });
-
-    // A given live site can occasionally be reachable via more than one
-    // Sign Up record (we've seen genuine "(copy)" duplicates on that
-    // board) \u2014 tracking counted site IDs per category means a duplicate
-    // record pointing at the same real site is never counted twice.
-    const counts = { interrupt: {}, disrupt: {}, smallFormat: {} };
-    const countedSiteIds = { interrupt: new Set(), disrupt: new Set(), smallFormat: new Set() };
-    COUNTRIES.forEach((c) => { counts.interrupt[c] = 0; counts.disrupt[c] = 0; counts.smallFormat[c] = 0; });
-
-    (signUpItems || []).forEach((item) => {
-      const country = normalizeCountry(item.country);
-      const category = classifyLayout(item.layoutType);
-      if (!country || !category) return;
-
-      let liveSite = item.linkedInstallBauNames
-        .map((n) => liveItemsByNormName.get(normalizeName(n)))
-        .find(Boolean);
-      if (!liveSite) liveSite = liveItemsByNormName.get(normalizeName(item.name));
-      if (!liveSite) {
-        liveSite = liveItemByOwnSignUpLinkName.get(normalizeName(item.name));
-      }
-      if (!liveSite) return;
-      if (countedSiteIds[category].has(liveSite.id)) return;
-
-      countedSiteIds[category].add(liveSite.id);
-      counts[category][country] += 1;
-    });
-
-    const totalOf = (row) => COUNTRIES.reduce((sum, c) => sum + (row[c] || 0), 0);
-    const allCountedSiteIds = new Set([
-      ...countedSiteIds.interrupt, ...countedSiteIds.disrupt, ...countedSiteIds.smallFormat
-    ]);
-    return {
-      interrupt: { ...counts.interrupt, Total: totalOf(counts.interrupt) },
-      disrupt: { ...counts.disrupt, Total: totalOf(counts.disrupt) },
-      smallFormat: { ...counts.smallFormat, Total: totalOf(counts.smallFormat) },
-      allCountedSiteIds
-    };
-  }, [signUpItems, liveEstateItems]);
-
-  // ---- Diagnostic: every live site that didn't land in Interrupt,
-  // Disrupt or Small Format above \u2014 either because its own Layout Type is
-  // something else entirely (e.g. "Subway Disrupt 2.0"), or because no
-  // linked Sign Up record could be found for it at all. ----
-  const uncategorizedLiveSites = useMemo(() => {
-    const normalizeName = (n) => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const signUpByNormName = new Map((signUpItems || []).map((s) => [normalizeName(s.name), s]));
-    return liveEstateItems
-      .filter((i) => !pipelineForecast.allCountedSiteIds.has(i.id))
-      .map((i) => {
-        const linkedSignUp = i.linkedSignUpNames.map((n) => signUpByNormName.get(normalizeName(n))).find(Boolean);
-        return {
-          id: i.id,
-          name: i.name,
-          country: i.country,
-          layoutType: linkedSignUp ? (linkedSignUp.layoutType || '(blank)') : null
-        };
-      })
-      .sort((a, b) => a.country.localeCompare(b.country) || a.name.localeCompare(b.name));
-  }, [liveEstateItems, signUpItems, pipelineForecast]);
+  const pipelineForecast = useMemo(
+    () => summarizeEstateKiosks(liveEstateItems, COUNTRIES),
+    [liveEstateItems]
+  );
+  const uncategorizedLiveSites = pipelineForecast.unclassifiedSites;
 
   // ---- Active Pipeline Breakdown: Install Phase stage counts, clustered
   // into UKI (UK+Ireland) and DE/NL (Germany+Netherlands) \u2014 Finland has no
@@ -808,7 +705,7 @@ export default function App() {
       const today = new Date().toISOString().slice(0, 10);
       await saveSnapshot({
         date: today,
-        estateTotal: pipelineForecast.interrupt.Total + pipelineForecast.disrupt.Total + pipelineForecast.smallFormat.Total,
+        estateTotal: totalSites,
         interrupt: pipelineForecast.interrupt.Total,
         disrupt: pipelineForecast.disrupt.Total,
         smallFormat: pipelineForecast.smallFormat.Total,
@@ -1222,13 +1119,9 @@ export default function App() {
             >
               <div className="px-5 py-4 border-b border-border flex items-baseline gap-3">
                 <span className="text-4xl font-bold tabular-nums">
-                  {pipelineForecast.interrupt.Total + pipelineForecast.disrupt.Total + pipelineForecast.smallFormat.Total}
+                  {totalSites}
                 </span>
-                <DeltaBadge
-                  current={pipelineForecast.interrupt.Total + pipelineForecast.disrupt.Total + pipelineForecast.smallFormat.Total}
-                  previous={previousSnapshot?.estateTotal}
-                />
-                <span className="text-sm text-muted-foreground">Estate Total (Interrupt + Disrupt + Small Format)</span>
+                <span className="text-sm text-muted-foreground">Estate Total</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
@@ -1256,21 +1149,28 @@ export default function App() {
                       {FORECAST_COLUMN_ORDER.map((c) => (
                         <td key={c} className="px-5 py-3 text-sm text-center tabular-nums border-l border-border">{pipelineForecast.interrupt[c] || 0}</td>
                       ))}
-                      <td className="px-5 py-3 text-sm text-center font-semibold tabular-nums border-l border-border">{pipelineForecast.interrupt.Total}<DeltaBadge current={pipelineForecast.interrupt.Total} previous={previousSnapshot?.interrupt} /></td>
+                      <td className="px-5 py-3 text-sm text-center font-semibold tabular-nums border-l border-border">{pipelineForecast.interrupt.Total}</td>
                     </tr>
                     <tr className="hover:bg-[hsl(var(--surface-2))] transition-colors">
                       <td className="px-5 py-3 text-sm font-medium">Disrupt Kiosks</td>
                       {FORECAST_COLUMN_ORDER.map((c) => (
                         <td key={c} className="px-5 py-3 text-sm text-center tabular-nums border-l border-border">{pipelineForecast.disrupt[c] || 0}</td>
                       ))}
-                      <td className="px-5 py-3 text-sm text-center font-semibold tabular-nums border-l border-border">{pipelineForecast.disrupt.Total}<DeltaBadge current={pipelineForecast.disrupt.Total} previous={previousSnapshot?.disrupt} /></td>
+                      <td className="px-5 py-3 text-sm text-center font-semibold tabular-nums border-l border-border">{pipelineForecast.disrupt.Total}</td>
                     </tr>
                     <tr className="hover:bg-[hsl(var(--surface-2))] transition-colors">
                       <td className="px-5 py-3 text-sm font-medium">Small Format Kiosks</td>
                       {FORECAST_COLUMN_ORDER.map((c) => (
                         <td key={c} className="px-5 py-3 text-sm text-center tabular-nums border-l border-border">{pipelineForecast.smallFormat[c] || 0}</td>
                       ))}
-                      <td className="px-5 py-3 text-sm text-center font-semibold tabular-nums border-l border-border">{pipelineForecast.smallFormat.Total}<DeltaBadge current={pipelineForecast.smallFormat.Total} previous={previousSnapshot?.smallFormat} /></td>
+                      <td className="px-5 py-3 text-sm text-center font-semibold tabular-nums border-l border-border">{pipelineForecast.smallFormat.Total}</td>
+                    </tr>
+                    <tr className="hover:bg-[hsl(var(--surface-2))] transition-colors">
+                      <td className="px-5 py-3 text-sm font-medium">Unclassified</td>
+                      {FORECAST_COLUMN_ORDER.map((c) => (
+                        <td key={c} className="px-5 py-3 text-sm text-center tabular-nums border-l border-border">{pipelineForecast.unclassified[c]}</td>
+                      ))}
+                      <td className="px-5 py-3 text-sm text-center font-semibold tabular-nums border-l border-border">{pipelineForecast.unclassified.Total}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1278,20 +1178,16 @@ export default function App() {
               {uncategorizedLiveSites.length > 0 && (
                 <div className="border-t border-border px-5 py-3">
                   <p className="text-xs font-medium text-muted-foreground mb-2">
-                    {uncategorizedLiveSites.length} live site{uncategorizedLiveSites.length === 1 ? '' : 's'} not counted in any category above:
+                    {uncategorizedLiveSites.length} live site{uncategorizedLiveSites.length === 1 ? '' : 's'} with no recognised kiosk type in Brian:
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {uncategorizedLiveSites.map((s) => (
                       <span
                         key={s.id}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[hsl(var(--surface-2))] text-xs"
-                        title={s.layoutType === null ? 'No linked Sign Up record found' : `Layout Type: ${s.layoutType}`}
                       >
                         <span>{FLAGS[s.country]}</span>
                         <span className="font-medium">{s.name}</span>
-                        <span className="text-muted-foreground">
-                          {s.layoutType === null ? 'no Sign Up link' : s.layoutType}
-                        </span>
                       </span>
                     ))}
                   </div>

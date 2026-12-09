@@ -1,12 +1,39 @@
 // Monthly installation reporting must survive retirement of the BAU boards.
 export const INSTALLATION_BOARDS = [
-  { id: '18432365825', columnIds: ['date_mm7f8hw6', 'country_mm7fphac', 'boolean_mm9f7mr4', 'date_mm9fw92r', 'color_mm7fz1an'] },
+  { id: '18432365825', columnIds: ['date_mm7f8hw6', 'country_mm7fphac', 'boolean_mm9f7mr4', 'date_mm9fw92r', 'color_mm7fz1an', 'text_mm9f3jwt', 'color_mm7f29a8', 'dropdown_mm7ftf76'] },
   { id: '18436233865', columnIds: ['date_mm8ajafx', 'country_mm8a9c0z', 'color_mm8as0pv'] }
 ];
 
 const MARKETS = { 'United Kingdom': 'UK', Germany: 'DE', Netherlands: 'NL', Ireland: 'IE', Finland: 'FI' };
 const value = (item, id) => item.column_values.find((c) => c.id === id)?.text || '';
 const dateValue = (item, id) => value(item, id).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null;
+
+
+// Board labels include historical hardware names as well as current formats.
+function estateKioskCategory(label) {
+  const type = label.trim().toLowerCase();
+  if (/\bsfk\b|\bsmall form(?:at)?\b/.test(type)) return 'smallFormat';
+  if (/\bdisrupt\b|\bflyte\b/.test(type)) return 'disrupt';
+  if (/\binterrupt\b|^27\s*(?:in\b|["”])/.test(type)) return 'interrupt';
+  return null;
+}
+
+export function summarizeEstateKiosks(sites, countries) {
+  const counts = Object.fromEntries(
+    ['interrupt', 'disrupt', 'smallFormat', 'unclassified'].map((category) => [
+      category, Object.fromEntries([...countries, 'Total'].map((country) => [country, 0]))
+    ])
+  );
+  const unclassified = [];
+  for (const site of sites) {
+    const row = counts[site.kioskCategory || 'unclassified'];
+    row[site.country] += 1;
+    row.Total += 1;
+    if (!site.kioskCategory) unclassified.push(site);
+  }
+  return { ...counts, unclassifiedSites: unclassified.sort((a, b) =>
+    a.country.localeCompare(b.country) || a.name.localeCompare(b.name)) };
+}
 
 export function reconcileInstallations(results) {
   const boards = new Map(results.map((r) => [String(r.boardId), r.items]));
@@ -24,7 +51,9 @@ export function reconcileInstallations(results) {
     // Multiple incidents for the same restaurant never create duplicate sites.
     if (source === 'Exception' && prior?.installDate) return;
     if (source === 'Live Estate' && prior?.source === source && prior.installDate > installDate) return;
-    sites.set(key, { id: item.id, name, country, installDate, source,
+    const kioskCategory = live ? ['text_mm9f3jwt', 'color_mm7f29a8', 'dropdown_mm7ftf76']
+      .map((column) => estateKioskCategory(value(item, column))).find(Boolean) : null;
+    sites.set(key, { kioskCategory, id: item.id, name, country, installDate, source,
       installPhase: live ? 'Live' : 'Imp Readiness', group: item.group?.title || '' });
   }
   const brian = boards.get('18432365825');
